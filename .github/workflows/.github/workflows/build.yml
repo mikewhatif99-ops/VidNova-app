@@ -14,30 +14,26 @@ steps:
   - name: Checkout repository
     uses: actions/checkout@v4
 
-  - name: Extract NewPipe Source
+  - name: Extract NewPipe ZIP
     run: |
-      mkdir source
-      unzip NewPipe-dev.zip -d source
-      ROOT=$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)
+      unzip -q NewPipe-dev.zip -d extracted
+      ROOT=$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n 1)
       cp -a "$ROOT"/. .
 
-  - name: Set up JDK
+  - name: Set up Java
     uses: actions/setup-java@v4
     with:
       distribution: temurin
       java-version: '21'
 
-  - name: Set up Gradle
-    uses: gradle/actions/setup-gradle@v4
-
-  - name: Grant execute permission
-    run: chmod +x gradlew
-
   - name: Build APK
-    run: ./gradlew assembleDebug --stacktrace
+    run: |
+      chmod +x gradlew
+      ./gradlew assembleDebug --stacktrace
 
   - name: Upload APK
     uses: actions/upload-artifact@v4
     with:
       name: VidNova-debug-apk
       path: app/build/outputs/apk/debug/*.apk
+      if-no-files-found: error
