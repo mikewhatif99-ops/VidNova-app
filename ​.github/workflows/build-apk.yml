@@ -1,0 +1,12 @@
+name: Test Workflow
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ls -la .github/workflows && test -f NewPipe-dev.zip && echo "READY"
