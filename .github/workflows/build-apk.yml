@@ -1,0 +1,143 @@
+name: Build VidNova APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract NewPipe-dev ZIP
+        run: |
+          test -f "NewPipe-dev.zip"
+          mkdir -p extracted
+          unzip -q "NewPipe-dev.zip" -d extracted
+          ROOT="extracted/NewPipe-dev"
+          if [ ! -d "$ROOT" ]; then
+            ROOT=$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          fi
+          cp -rn "$ROOT"/. .
+          rm -rf extracted
+
+      - name: Apply VidNova Name and V Icon
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          root = pathlib.Path(".")
+          name_updates = 0
+
+          for p in root.rglob("strings.xml"):
+              if any(x in p.parts for x in ("build", ".git", "extracted")):
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              new_text, n = re.subn(
+                  r'(<string\b[^>]*\bname="app_name"[^>]*>)([\s\S]*?)(</string>)',
+                  r'\g<1>VidNova\g<3>',
+                  text,
+              )
+              if n:
+                  p.write_text(new_text, encoding="utf-8")
+                  name_updates += n
+                  print(f"Updated app_name ({n}) in {p}")
+
+          for mf in root.rglob("AndroidManifest.xml"):
+              if any(x in mf.parts for x in ("build", ".git", "extracted")):
+                  continue
+              text = mf.read_text(encoding="utf-8", errors="ignore")
+              new_text = re.sub(r'android:label="[^"]*"', 'android:label="VidNova"', text)
+              new_text = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', new_text)
+              new_text = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', new_text)
+              if new_text != text:
+                  mf.write_text(new_text, encoding="utf-8")
+                  print(f"Updated manifest: {mf}")
+
+          color_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="vidnova_bg_dark">#0B0E14</color>\n'
+              '    <color name="vidnova_coral">#FF5733</color>\n'
+              '    <color name="vidnova_cyan">#00E5FF</color>\n'
+              '</resources>\n'
+          )
+
+          fg_xml = (
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+              '    android:width="108dp"\n'
+              '    android:height="108dp"\n'
+              '    android:viewportWidth="108"\n'
+              '    android:viewportHeight="108">\n'
+              '    <path\n'
+              '        android:fillColor="#00E5FF"\n'
+              '        android:pathData="M31,31 L43,31 L56,67 L69,31 L81,31 L61,80 L51,80 Z" />\n'
+              '    <path\n'
+              '        android:fillColor="#FF5733"\n'
+              '        android:pathData="M27,27 L39,27 L54,68 L69,27 L81,27 L59,80 L49,80 Z" />\n'
+              '</vector>\n'
+          )
+
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@color/vidnova_bg_dark" />\n'
+              '    <foreground android:drawable="@drawable/ic_vidnova_foreground" />\n'
+              '</adaptive-icon>\n'
+          )
+
+          for res in root.rglob("res"):
+              if not res.is_dir() or any(x in res.parts for x in ("build", ".git", "extracted")):
+                  continue
+              if res.parent.name not in ("main", "debug") or res.parent.parent.name != "src":
+                  continue
+
+              (res / "values").mkdir(parents=True, exist_ok=True)
+              (res / "drawable").mkdir(parents=True, exist_ok=True)
+              (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
+
+              (res / "values/vidnova_icon_colors.xml").write_text(color_xml, encoding="utf-8")
+              (res / "drawable/ic_vidnova_foreground.xml").write_text(fg_xml, encoding="utf-8")
+              (res / "mipmap-anydpi-v26/ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+              (res / "mipmap-anydpi-v26/ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
+
+              for mip in res.glob("mipmap-*"):
+                  if mip.name == "mipmap-anydpi-v26":
+                      continue
+                  for old_icon in mip.glob("ic_launcher*"):
+                      old_icon.unlink()
+                      print(f"Removed old icon: {old_icon}")
+
+              print(f"Applied VidNova V icon in: {res}")
+
+          print(f"TOTAL_APP_NAME_UPDATES={name_updates}")
+          PY
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Build Debug APK
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VidNova-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
