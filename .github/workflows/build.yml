@@ -1,0 +1,38 @@
+name: Build VidNova APK
+
+'on': [workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract Source
+        run: |
+          unzip -q NewPipe-dev.zip -d extracted
+          test -f extracted/NewPipe-dev/gradlew
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build APK
+        working-directory: extracted/NewPipe-dev
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleContinuous --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VidNova-APK
+          path: extracted/NewPipe-dev/app/build/outputs/apk/continuous/*.apk
+          if-no-files-found: error
