@@ -1,0 +1,204 @@
+name: Build VidNova APK
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract NewPipe-dev ZIP
+        run: |
+          test -f "NewPipe-dev.zip"
+          mkdir -p extracted
+          unzip -q "NewPipe-dev.zip" -d extracted
+          ROOT="extracted/NewPipe-dev"
+          if [ ! -d "$ROOT" ]; then
+            ROOT=$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          fi
+          cp -rn "$ROOT"/. .
+          rm -rf extracted
+
+      - name: Apply VidNova Branding
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          root = pathlib.Path(".")
+          res_root = root / "app/src/main/res"
+          src_root = root / "app/src/main/java"
+
+          def replace_newpipe_text(text: str) -> str:
+              def repl(m):
+                  open_tag, body, close_tag = m.group(1), m.group(2), m.group(3)
+                  if "http://" in body or "https://" in body or "org.schabi" in body:
+                      return m.group(0)
+                  return open_tag + re.sub(r"\bNewPipe\b", "VidNova", body) + close_tag
+
+              return re.sub(
+                  r"(<(?:string|item|string-array)\b[^>]*>)([\s\S]*?)(</(?:string|item|string-array)>)",
+                  repl,
+                  text,
+              )
+
+          for p in root.rglob("strings.xml"):
+              if any(x in p.parts for x in ("build", ".git", "extracted")):
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              new_text = re.sub(
+                  r'(<string\b[^>]*\bname="app_name"[^>]*>)([\s\S]*?)(</string>)',
+                  r'\g<1>VidNova\g<3>',
+                  text,
+              )
+              new_text = replace_newpipe_text(new_text)
+              if new_text != text:
+                  p.write_text(new_text, encoding="utf-8")
+
+          if res_root.exists():
+              for f in res_root.rglob("*.xml"):
+                  if f.name == "strings.xml":
+                      continue
+                  text = f.read_text(encoding="utf-8", errors="ignore")
+                  new_text = replace_newpipe_text(text)
+                  if new_text != text:
+                      f.write_text(new_text, encoding="utf-8")
+
+          if src_root.exists():
+              for f in src_root.rglob("*"):
+                  if f.suffix not in (".kt", ".java"):
+                      continue
+                  text = f.read_text(encoding="utf-8", errors="ignore")
+                  out = []
+                  changed = False
+                  for line in text.splitlines(keepends=True):
+                      s = line.lstrip()
+                      if s.startswith(("package ", "import ", "//", "/*", "*")):
+                          out.append(line)
+                          continue
+                      new_line = re.sub(
+                          r'"([^"\n]*\bNewPipe\b[^"\n]*)"',
+                          lambda m: '"' + re.sub(r"\bNewPipe\b", "VidNova", m.group(1)) + '"'
+                          if "org.schabi" not in m.group(1) and "http" not in m.group(1)
+                          else m.group(0),
+                          line,
+                      )
+                      if new_line != line:
+                          changed = True
+                      out.append(new_line)
+                  if changed:
+                      f.write_text("".join(out), encoding="utf-8")
+
+          for mf in root.rglob("AndroidManifest.xml"):
+              if any(x in mf.parts for x in ("build", ".git", "extracted")):
+                  continue
+              text = mf.read_text(encoding="utf-8", errors="ignore")
+              new_text = re.sub(r'android:label="[^"]*"', 'android:label="VidNova"', text)
+              new_text = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', new_text)
+              new_text = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', new_text)
+              if new_text != text:
+                  mf.write_text(new_text, encoding="utf-8")
+
+          color_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="vidnova_bg_dark">#0B0E14</color>\n'
+              '    <color name="vidnova_coral">#FF5733</color>\n'
+              '    <color name="vidnova_cyan">#00E5FF</color>\n'
+              '</resources>\n'
+          )
+          fg_xml = (
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+              '    android:width="108dp"\n'
+              '    android:height="108dp"\n'
+              '    android:viewportWidth="108"\n'
+              '    android:viewportHeight="108">\n'
+              '    <path android:fillColor="#00E5FF" android:pathData="M31,31 L43,31 L56,67 L69,31 L81,31 L61,80 L51,80 Z" />\n'
+              '    <path android:fillColor="#FF5733" android:pathData="M27,27 L39,27 L54,68 L69,27 L81,27 L59,80 L49,80 Z" />\n'
+              '</vector>\n'
+          )
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@color/vidnova_bg_dark" />\n'
+              '    <foreground android:drawable="@drawable/ic_vidnova_foreground" />\n'
+              '</adaptive-icon>\n'
+          )
+          enter_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<set xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <alpha android:fromAlpha="0.0" android:toAlpha="1.0" android:duration="220" />\n'
+              '    <translate android:fromYDelta="4%" android:toYDelta="0%" android:duration="220" />\n'
+              '</set>\n'
+          )
+          exit_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<set xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <alpha android:fromAlpha="1.0" android:toAlpha="0.0" android:duration="180" />\n'
+              '</set>\n'
+          )
+          anim_style_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <style name="VidNova.WindowAnim" parent="@android:style/Animation.Activity">\n'
+              '        <item name="android:activityOpenEnterAnimation">@anim/vidnova_enter</item>\n'
+              '        <item name="android:activityOpenExitAnimation">@anim/vidnova_exit</item>\n'
+              '        <item name="android:activityCloseEnterAnimation">@anim/vidnova_enter</item>\n'
+              '        <item name="android:activityCloseExitAnimation">@anim/vidnova_exit</item>\n'
+              '    </style>\n'
+              '</resources>\n'
+          )
+
+          for res in root.rglob("res"):
+              if not res.is_dir() or any(x in res.parts for x in ("build", ".git", "extracted")):
+                  continue
+              if res.parent.name not in ("main", "debug") or res.parent.parent.name != "src":
+                  continue
+
+              for d in ("values", "drawable", "mipmap-anydpi-v26", "anim"):
+                  (res / d).mkdir(parents=True, exist_ok=True)
+
+              (res / "values/vidnova_icon_colors.xml").write_text(color_xml, encoding="utf-8")
+              (res / "values/vidnova_anim_styles.xml").write_text(anim_style_xml, encoding="utf-8")
+              (res / "drawable/ic_vidnova_foreground.xml").write_text(fg_xml, encoding="utf-8")
+              (res / "mipmap-anydpi-v26/ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+              (res / "mipmap-anydpi-v26/ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
+              (res / "anim/vidnova_enter.xml").write_text(enter_xml, encoding="utf-8")
+              (res / "anim/vidnova_exit.xml").write_text(exit_xml, encoding="utf-8")
+
+              for mip in res.glob("mipmap-*"):
+                  if mip.name == "mipmap-anydpi-v26":
+                      continue
+                  for old_icon in mip.glob("ic_launcher*"):
+                      old_icon.unlink()
+          PY
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Build Debug APK
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VidNova-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
