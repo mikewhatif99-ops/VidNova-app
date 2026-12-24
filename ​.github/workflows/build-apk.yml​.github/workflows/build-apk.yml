@@ -26,14 +26,52 @@ jobs:
             ROOT=$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n 1)
           fi
           cp -rn "$ROOT"/. .
+          rm -rf extracted
 
-      - name: Set App Name to VidNova
+      - name: Set App Name and Manifest Label to VidNova
         run: |
-          find . -name "strings.xml" -path "*/res/values/strings.xml" -exec sed -i 's|<string name="app_name">.*</string>|<string name="app_name">VidNova</string>|g' {} +
+          python3 - <<'PY'
+          import pathlib, re
 
-      - name: Set VidNova Adaptive Icon
+          root = pathlib.Path(".")
+          name_updates = 0
+          manifest_updates = 0
+
+          for p in root.rglob("*.xml"):
+              parts = set(p.parts)
+              if "build" in parts or ".git" in parts or "extracted" in parts:
+                  continue
+
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              new_text = text
+
+              if p.name == "strings.xml":
+                  new_text, n = re.subn(
+                      r'(<string\b[^>]*\bname="app_name"[^>]*>)([^<]*)(</string>)',
+                      r'\g<1>VidNova\g<3>',
+                      new_text
+                  )
+                  name_updates += n
+
+              if p.name == "AndroidManifest.xml" and "android:label=" in new_text:
+                  new_text, m = re.subn(
+                      r'(android:label=")(?!@)([^"]*)(")',
+                      r'\g<1>VidNova\g<3>',
+                      new_text
+                  )
+                  manifest_updates += m
+
+              if new_text != text:
+                  p.write_text(new_text, encoding="utf-8")
+                  print(f"Updated: {p}")
+
+          print(f"Total app_name updates: {name_updates}")
+          print(f"Total manifest label updates: {manifest_updates}")
+          PY
+
+      - name: Set VidNova V Adaptive Icon
         run: |
-          RES_DIRS=$(find . -type d -path "*/src/main/res")
+          RES_DIRS=$(find . -type d -path "*/src/main/res" -not -path "*/build/*" -not -path "*/.git/*")
           for RES in $RES_DIRS; do
             mkdir -p "$RES/values" "$RES/drawable" "$RES/mipmap-anydpi-v26"
 
@@ -70,6 +108,7 @@ EOF
 EOF
 
             cp -f "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+            echo "Applied VidNova V icon in: $RES"
           done
 
       - name: Set up Java
