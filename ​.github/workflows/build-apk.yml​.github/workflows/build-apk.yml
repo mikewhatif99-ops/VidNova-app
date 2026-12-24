@@ -31,6 +31,47 @@ jobs:
         run: |
           find . -name "strings.xml" -path "*/res/values/strings.xml" -exec sed -i 's|<string name="app_name">.*</string>|<string name="app_name">VidNova</string>|g' {} +
 
+      - name: Set VidNova Adaptive Icon
+        run: |
+          RES_DIRS=$(find . -type d -path "*/src/main/res")
+          for RES in $RES_DIRS; do
+            mkdir -p "$RES/values" "$RES/drawable" "$RES/mipmap-anydpi-v26"
+
+            cat <<'EOF' > "$RES/values/vidnova_icon_colors.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vidnova_bg_dark">#0B0E14</color>
+    <color name="vidnova_coral">#FF5733</color>
+    <color name="vidnova_cyan">#00E5FF</color>
+</resources>
+EOF
+
+            cat <<'EOF' > "$RES/drawable/ic_vidnova_foreground.xml"
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M31,31 L43,31 L56,67 L69,31 L81,31 L61,80 L51,80 Z" />
+    <path
+        android:fillColor="#FF5733"
+        android:pathData="M27,27 L39,27 L54,68 L69,27 L81,27 L59,80 L49,80 Z" />
+</vector>
+EOF
+
+            cat <<'EOF' > "$RES/mipmap-anydpi-v26/ic_launcher.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/vidnova_bg_dark" />
+    <foreground android:drawable="@drawable/ic_vidnova_foreground" />
+</adaptive-icon>
+EOF
+
+            cp -f "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+          done
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
