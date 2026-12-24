@@ -27,6 +27,10 @@ jobs:
           fi
           cp -rn "$ROOT"/. .
 
+      - name: Set App Name to VidNova
+        run: |
+          find . -name "strings.xml" -path "*/res/values/strings.xml" -exec sed -i 's|<string name="app_name">.*</string>|<string name="app_name">VidNova</string>|g' {} +
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
